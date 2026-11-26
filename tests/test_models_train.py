@@ -18,6 +18,12 @@ def test_student_matches_proposal_size_and_is_much_smaller_than_resnet50():
     assert 23_500_000 / n > 35            # ResNet-50'den ~40 kat küçük
 
 
+def test_width_multiplier_shrinks_student():
+    full, half, quarter = (count_params(StudentCNN(width=w)) for w in (1, 0.5, 0.25))
+    assert 3.5 < full / half < 4.5 and 12 < full / quarter < 18     # parametre ≈ kanal²
+    assert StudentCNN(width=0.25)(torch.randn(2, 3, 128, 128)).shape == (2, 8)
+
+
 def test_student_last_block_gives_8x8_maps_for_gradcam():
     feats = StudentCNN().blocks(torch.randn(1, 3, 128, 128))
     assert feats.shape == (1, 128, 8, 8)
@@ -51,3 +57,5 @@ def test_training_loop_can_overfit_a_tiny_batch():
 def test_run_name_encodes_experiment_settings():
     assert Config(model="student", seed=3).run_name == "student_s3"
     assert Config(train_fraction=0.1, augment=False, tag="d4").run_name == "student_d4_frac0.1_noaug_s0"
+    assert Config(width=0.25, seed=1).run_name == "student_w0.25_s1"
+    assert Config(model="mlp", width=0.25).run_name == "mlp_s0"

@@ -59,8 +59,10 @@ class StudentCNN(nn.Module):
     """
 
     def __init__(self, num_classes: int = NUM_CLASSES, channels: tuple[int, ...] = (32, 64, 128, 128),
-                 dropout: float = 0.3):
+                 dropout: float = 0.3, width: float = 1.0):
         super().__init__()
+        # width < 1 tüm kanal sayılarını küçültür (0,5× → ≈4 kat, 0,25× → ≈16 kat daha az parametre).
+        channels = tuple(max(4, round(c * width)) for c in channels)
         blocks, c_in = [], 3
         for c_out in channels:
             blocks.append(conv_block(c_in, c_out))
@@ -76,10 +78,10 @@ class StudentCNN(nn.Module):
 MODELS = {"mlp": MLP, "student": StudentCNN}
 
 
-def build_model(name: str, **kwargs) -> nn.Module:
+def build_model(name: str, width: float = 1.0) -> nn.Module:
     if name not in MODELS:
         raise ValueError(f"model {list(MODELS)} içinden biri olmalı, verilen: {name}")
-    return MODELS[name](**kwargs)
+    return StudentCNN(width=width) if name == "student" else MODELS[name]()
 
 
 def count_params(model: nn.Module) -> int:

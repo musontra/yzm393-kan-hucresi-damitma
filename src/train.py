@@ -5,8 +5,13 @@ Kullanım:
     python -m src.train --model mlp --seed 0 --epochs 40
 
 Her çalıştırma iki dosya üretir:
-    checkpoints/<run>.pt        doğrulama makro-F1'i en yüksek olan epoch'un ağırlıkları
-    results/runs/<run>.json     ayarlar, epoch geçmişi, en iyi doğrulama metrikleri, ortam bilgisi
+    checkpoints/<run>.pt        SON epoch'un ağırlıkları (raporlanan model budur)
+    results/runs/<run>.json     ayarlar, epoch geçmişi, son ve en iyi doğrulama metrikleri, ortam bilgisi
+
+Neden son epoch? Kosinüs planı öğrenme oranını sona doğru sıfıra indirir; model orada sakinleşir.
+Doğrulama skoru epoch'tan epoch'a çok dalgalandığı için "en iyi epoch'u seçmek" şanslı bir tepeyi
+seçmek olur (iyimser yanlılık). İlk denemede erken durdurma da bu dalgalanma yüzünden eğitimi
+24. epoch'ta, öğrenme oranı henüz yüksekken kesmişti. Bu yüzden her model sabit sayıda epoch eğitilir.
 
 ÖNEMLİ: Burada test kümesine HİÇ bakılmaz. Test değerlendirmesi tüm ayarlar seçildikten sonra
 ayrı bir adımda, bir kez yapılır (veri sızıntısını önlemek için).
@@ -47,15 +52,15 @@ class Config:
     lr: float = 1e-3
     weight_decay: float = 1e-4
     batch_size: int = 128
-    patience: int = 10           # doğrulama makro-F1'i bu kadar epoch iyileşmezse dur
     augment: bool = True
     train_fraction: float = 1.0
     norm: str = "bloodmnist"
+    width: float = 1.0           # öğrenci genişlik çarpanı (1, 0.5, 0.25)
     tag: str = ""                # deney adına eklenecek açıklama (ör. "d5_noaug")
 
     @property
     def run_name(self) -> str:
-        parts = [self.model, self.tag, f"frac{self.train_fraction:g}" if self.train_fraction < 1 else "",
+        parts = [self.model, f"w{self.width:g}" if self.model == "student" and self.width != 1 else "", self.tag, f"frac{self.train_fraction:g}" if self.train_fraction < 1 else "",
                  "noaug" if not self.augment else "", f"s{self.seed}"]
         return "_".join(p for p in parts if p)
 
@@ -131,7 +136,7 @@ def fit(cfg: Config, model: nn.Module | None = None, loss_fn: LossFn = cross_ent
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     loaders = loaders or make_loaders(norm=cfg.norm, batch_size=cfg.batch_size, augment=cfg.augment,
                                       train_fraction=cfg.train_fraction, seed=cfg.seed)
-    model = (model or build_model(cfg.model)).to(device)
+    model = (model or build_model(cfg.model, width=cfg.width)).to(device)
 
     # AdamW: her ağırlık için uyarlanır adım boyu (Adam) + ayrık ağırlık azaltma (aşırı öğrenmeye karşı).
     optimizer = torch.optim.AdamW(param_groups or model.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
@@ -141,7 +146,7 @@ def fit(cfg: Config, model: nn.Module | None = None, loss_fn: LossFn = cross_ent
     CKPT_DIR.mkdir(exist_ok=True)
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
     ckpt = CKPT_DIR / f"{cfg.run_name}.pt"
-    best_f1, best_epoch, history, start = -1.0, -1, [], time.time()
+    best_f1, best_epoch, history, start = -1.0, -1, [], time.time()   # en iyi epoch yalnızca bilgi amaçlı
 
     for epoch in range(1, cfg.epochs + 1):
         t0 = time.time()
@@ -151,22 +156,20 @@ def fit(cfg: Config, model: nn.Module | None = None, loss_fn: LossFn = cross_ent
         history.append({"epoch": epoch, "train_loss": round(train_loss, 5), "lr": optimizer.param_groups[0]["lr"],
                         "sec": round(time.time() - t0, 1), **{f"val_{k}": round(v, 5) for k, v in val.items()}})
 
-        improved = val["macro_f1"] > best_f1
-        if improved:    # yalnızca doğrulama skoru iyileşince kaydet → sonunda en iyi epoch elimizde kalır
+        if val["macro_f1"] > best_f1:
             best_f1, best_epoch = val["macro_f1"], epoch
-            torch.save(model.state_dict(), ckpt)
         if verbose:
             print(f"[{cfg.run_name}] epoch {epoch:3d}  eğitim kaybı {train_loss:.4f}  doğr. kaybı {val['loss']:.4f}  "
-                  f"doğr. makro-F1 {val['macro_f1']:.4f}  {'*' if improved else ' '}  {history[-1]['sec']} sn", flush=True)
-        if epoch - best_epoch >= cfg.patience:   # erken durdurma
-            if verbose:
-                print(f"[{cfg.run_name}] {cfg.patience} epoch iyileşme yok, erken durduruldu.")
-            break
+                  f"doğr. makro-F1 {val['macro_f1']:.4f}  {history[-1]['sec']} sn", flush=True)
 
-    model.load_state_dict(torch.load(ckpt, map_location=device, weights_only=True))
+    torch.save(model.state_dict(), ckpt)   # son epoch
+    val_of = lambda row: {k.removeprefix("val_"): v for k, v in row.items() if k.startswith("val_")}
     result = {
-        "run": cfg.run_name, "config": asdict(cfg), "best_epoch": best_epoch,
-        "best_val": {k.removeprefix("val_"): v for k, v in history[best_epoch - 1].items() if k.startswith("val_")},
+        "run": cfg.run_name, "config": asdict(cfg),
+        "final_val": val_of(history[-1]),
+        # son 5 epoch'un ortalaması: tek bir epoch'a bağlı olmayan, daha kararlı bir özet
+        "last5_val_macro_f1": round(float(np.mean([r["val_macro_f1"] for r in history[-5:]])), 5),
+        "best_epoch": best_epoch, "best_val": val_of(history[best_epoch - 1]),
         "params": count_params(model), "size_mb": round(model_size_mb(model), 3),
         "train_minutes": round((time.time() - start) / 60, 2), "history": history,
         "env": {"torch": torch.__version__, "python": platform.python_version(),
@@ -182,16 +185,16 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--epochs", type=int, default=60)
     p.add_argument("--lr", type=float, default=1e-3)
-    p.add_argument("--patience", type=int, default=10)
     p.add_argument("--train-fraction", type=float, default=1.0)
     p.add_argument("--no-augment", action="store_true")
+    p.add_argument("--width", type=float, default=1.0)
     p.add_argument("--tag", default="")
     a = p.parse_args()
-    cfg = Config(model=a.model, seed=a.seed, epochs=a.epochs, lr=a.lr, patience=a.patience,
+    cfg = Config(model=a.model, seed=a.seed, epochs=a.epochs, lr=a.lr, width=a.width,
                  train_fraction=a.train_fraction, augment=not a.no_augment, tag=a.tag)
     r = fit(cfg)
-    print(f"\nEn iyi epoch {r['best_epoch']}: doğrulama {r['best_val']}  |  {r['params']:,} parametre, "
-          f"{r['size_mb']} MB, {r['train_minutes']} dk")
+    print(f"\nSon epoch doğrulama: {r['final_val']}\nSon 5 epoch ort. makro-F1: {r['last5_val_macro_f1']}  |  "
+          f"{r['params']:,} parametre, {r['size_mb']} MB, {r['train_minutes']} dk")
 
 
 if __name__ == "__main__":
