@@ -1,0 +1,18 @@
+# Büyük veya yeniden üretilebilir dosyalar GitHub'a gitmez
+data/
+checkpoints/
+*.pt
+*.pth
+*.npz
+
+# Kişisel bilgi içeren dosyalar (öğrenci no, e-posta)
+oneri/
+mantık.docx
+~$*
+
+# Python ve editör artıkları
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.vscode/
+.idea/

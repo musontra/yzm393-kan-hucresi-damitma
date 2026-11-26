@@ -1,0 +1,7 @@
+torch==2.5.1
+torchvision==0.20.1
+medmnist==3.0.2
+numpy
+scikit-learn
+matplotlib
+pandas
