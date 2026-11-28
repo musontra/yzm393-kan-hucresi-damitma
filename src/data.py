@@ -1,16 +1,21 @@
-"""Veri hattı: BloodMNIST'i yükler, kopyaları ayıklar, normalize eder, artırır ve batch'ler.
+"""Veri hattı: BloodMNIST'i yükler, kopyaları ayıklar, artırır ve batch'ler.
 
-Tüm deneyler veriyi bu dosyadaki `make_loaders` fonksiyonuyla alır. Böylece her model
-aynı ön işlemeyi görür ve karşılaştırmalar adil olur.
+Hat HAM görüntü (uint8, 0–255) verir; normalizasyon her modelin ilk katmanındadır (src/models.py,
+`Normalize`). Böylece damıtmada aynı artırılmış görüntü hem öğretmene (ImageNet istatistikleri) hem
+öğrenciye (kendi istatistiklerimiz) verilebilir: artırma bir kez, normalizasyon iki ayrı şekilde.
+
+Eğitim yükleyicisi epoch değil SABİT ADIM sayısı kadar batch üretir (`CycleSampler`). Böylece %1 ile
+%100 veri oranında model aynı sayıda güncelleme alır; "az veri" etkisi "az eğitim" etkisiyle karışmaz.
 """
 from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+from typing import Iterator
 
 import numpy as np
 import torch
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import DataLoader, Dataset, Sampler
 from torchvision.transforms import v2 as T
 
 DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "bloodmnist_128.npz"
@@ -19,7 +24,11 @@ CLASSES = ("bazofil", "eozinofil", "eritroblast", "immatür granülosit",
            "lenfosit", "monosit", "nötrofil", "trombosit")
 NUM_CLASSES = len(CLASSES)
 
-# Normalizasyon istatistikleri (R, G, B).
+# Tam veride 60 epoch ≈ 94 batch × 60 = 5.640 güncelleme. Bütün veri oranlarında bu sabit tutulur.
+STEPS_PER_FULL_EPOCH = 94
+DEFAULT_TOTAL_STEPS = STEPS_PER_FULL_EPOCH * 60
+
+# Normalizasyon istatistikleri (R, G, B), modellerin içindeki `Normalize` katmanı kullanır.
 # Öğrenci: yalnızca eğitim kümesinden hesaplandı (notebooks/01_veri_inceleme.ipynb, bölüm 4).
 # Öğretmen: ImageNet değerleri, çünkü ön eğitimli ağırlıklar bu ölçekle eğitildi.
 NORM_STATS = {
@@ -30,10 +39,7 @@ NORM_STATS = {
 
 # --------------------------------------------------------------------------- yükleme
 def load_arrays(path: Path = DATA_FILE) -> dict[str, tuple[np.ndarray, np.ndarray]]:
-    """.npz dosyasından her küme için (görüntüler, etiketler) döndürür.
-
-    Görüntüler: (N, 128, 128, 3) uint8, etiketler: (N,) int64.
-    """
+    """.npz dosyasından her küme için (görüntüler (N,128,128,3) uint8, etiketler (N,) int64)."""
     if not path.exists():
         raise FileNotFoundError(f"{path} yok. Önce notebooks/01_veri_inceleme.ipynb ile veriyi indirin.")
     raw = np.load(path)
@@ -43,8 +49,7 @@ def load_arrays(path: Path = DATA_FILE) -> dict[str, tuple[np.ndarray, np.ndarra
 def find_leaked_indices(arrays: dict[str, tuple[np.ndarray, np.ndarray]]) -> dict[str, np.ndarray]:
     """Daha önceki bir kümede birebir aynısı bulunan doğrulama/test örneklerinin indeksleri.
 
-    Sıra train → val → test: doğrulamadaki bir görüntü eğitimde varsa çıkarılır; testteki bir
-    görüntü eğitimde veya doğrulamada varsa çıkarılır. Eğitim kümesine dokunulmaz.
+    Sıra train → val → test. Eğitim kümesine dokunulmaz.
     """
     seen: set[str] = set()
     leaked: dict[str, np.ndarray] = {}
@@ -57,7 +62,10 @@ def find_leaked_indices(arrays: dict[str, tuple[np.ndarray, np.ndarray]]) -> dic
 
 
 def stratified_fraction(labels: np.ndarray, fraction: float, seed: int) -> np.ndarray:
-    """Her sınıftan aynı oranda örnek seçer (D4 az veri deneyi için). İndeksleri döndürür."""
+    """Her sınıftan aynı oranda örnek seçer. Aynı (fraction, seed) → aynı alt küme.
+
+    Öğretmen ve öğrenci aynı oran ve tohumla çağrıldığında AYNI etiketli görüntüleri görür.
+    """
     if not 0 < fraction <= 1:
         raise ValueError(f"fraction 0 ile 1 arasında olmalı, verilen: {fraction}")
     if fraction == 1:
@@ -68,7 +76,7 @@ def stratified_fraction(labels: np.ndarray, fraction: float, seed: int) -> np.nd
     return np.sort(np.concatenate(picked))
 
 
-# --------------------------------------------------------------------------- dönüşümler
+# --------------------------------------------------------------------------- artırma
 class RandomRot90:
     """Görüntüyü rastgele 0°, 90°, 180° veya 270° döndürür. Hücrelerin yönü olmadığı için güvenli."""
 
@@ -76,55 +84,71 @@ class RandomRot90:
         return torch.rot90(x, int(torch.randint(0, 4, (1,))), dims=(-2, -1))
 
 
-def build_transform(norm: str, augment: bool) -> T.Compose:
-    """uint8 (3,H,W) tensörü → normalize edilmiş float tensör. Artırma yalnızca eğitimde açılır."""
-    if norm not in NORM_STATS:
-        raise ValueError(f"norm {list(NORM_STATS)} içinden biri olmalı, verilen: {norm}")
-    mean, std = NORM_STATS[norm]
-    steps = []
-    if augment:
-        steps += [
-            T.RandomHorizontalFlip(),
-            T.RandomVerticalFlip(),
-            RandomRot90(),
-            # Boyama yoğunluğu laboratuvardan laboratuvara değişir; hafif renk oynaması buna karşı dayanıklılık kazandırır.
-            T.ColorJitter(brightness=0.1, contrast=0.1, saturation=0.1, hue=0.02),
-        ]
-    steps += [T.ToDtype(torch.float32, scale=True), T.Normalize(mean, std)]  # 0–255 → 0–1 → (x − ort.) / std
-    return T.Compose(steps)
+def build_augment() -> T.Compose:
+    """Yalnızca eğitimde uygulanan artırmalar. Girdi ve çıktı uint8 (3,H,W)."""
+    return T.Compose([
+        T.RandomHorizontalFlip(),
+        T.RandomVerticalFlip(),
+        RandomRot90(),
+        # Boyama yoğunluğu laboratuvardan laboratuvara değişir; hafif renk oynaması buna karşı dayanıklılık kazandırır.
+        T.ColorJitter(brightness=0.1, contrast=0.1, saturation=0.1, hue=0.02),
+    ])
 
 
-# --------------------------------------------------------------------------- Dataset
+# --------------------------------------------------------------------------- Dataset ve örnekleyici
 class BloodDataset(Dataset):
-    """Bellekteki NumPy dizisini PyTorch'un istediği (görüntü, etiket) çiftlerine çevirir."""
+    """(görüntü uint8 (3,H,W), etiket) çiftleri. Normalizasyon YAPMAZ."""
 
-    def __init__(self, images: np.ndarray, labels: np.ndarray, transform: T.Compose):
+    def __init__(self, images: np.ndarray, labels: np.ndarray, augment: T.Compose | None = None):
         if len(images) != len(labels):
             raise ValueError("görüntü ve etiket sayısı eşit değil")
         # (N, H, W, 3) → (N, 3, H, W): PyTorch kanalları öne alır.
         self.images = torch.from_numpy(np.ascontiguousarray(images.transpose(0, 3, 1, 2)))
         self.labels = torch.from_numpy(labels)
-        self.transform = transform
+        self.augment = augment
 
     def __len__(self) -> int:
         return len(self.labels)
 
     def __getitem__(self, i: int) -> tuple[torch.Tensor, torch.Tensor]:
-        return self.transform(self.images[i]), self.labels[i]
+        x = self.images[i]
+        return (self.augment(x) if self.augment else x), self.labels[i]
+
+
+class CycleSampler(Sampler[int]):
+    """Veriyi art arda karıştırılmış turlarla dolaşır ve toplam `num_samples` indeks üretir.
+
+    Her turda her örnek tam bir kez görülür (yerine koymadan örnekleme); tur bitince yeni bir
+    karıştırma başlar. Böylece yükleyici, veri ne kadar küçük olursa olsun tam olarak istenen
+    adım sayısı kadar batch verir.
+    """
+
+    def __init__(self, n: int, num_samples: int, seed: int):
+        self.n, self.num_samples, self.seed = n, num_samples, seed
+
+    def __iter__(self) -> Iterator[int]:
+        g = torch.Generator().manual_seed(self.seed)
+        produced = 0
+        while produced < self.num_samples:
+            perm = torch.randperm(self.n, generator=g)[: self.num_samples - produced].tolist()
+            yield from perm
+            produced += len(perm)
+
+    def __len__(self) -> int:
+        return self.num_samples
 
 
 # --------------------------------------------------------------------------- DataLoader
-def make_loaders(norm: str = "bloodmnist", batch_size: int = 128, augment: bool = True,
-                 train_fraction: float = 1.0, seed: int = 0, num_workers: int = 4,
+def make_loaders(batch_size: int = 128, augment: bool = True, train_fraction: float = 1.0, seed: int = 0,
+                 total_steps: int = DEFAULT_TOTAL_STEPS, num_workers: int = 4,
                  arrays: dict | None = None) -> dict[str, DataLoader]:
-    """Eğitim, doğrulama ve test için DataLoader'lar.
+    """Eğitim, doğrulama ve test için DataLoader'lar. Hepsi ham uint8 görüntü verir.
 
-    norm:           "bloodmnist" (öğrenci, MLP) veya "imagenet" (ön eğitimli ResNet-50)
     augment:        eğitimde veri artırma (D5 deneyinde kapatılır)
-    train_fraction: eğitim verisinin kullanılacak oranı (D4 deneyi: 0.1, 0.25, 1.0)
-    seed:           karıştırma sırası ve alt küme seçimi için tohum
-    num_workers:    veriyi paralel hazırlayan işlemci süreci sayısı. 4 işçi bir eğitim turunu
-                    47 sn'den 13 sn'ye indirdi. Windows'ta >0 ise çağıran betik
+    train_fraction: eğitim verisinin kullanılacak oranı (0.01, 0.05, 0.1, 0.25, 1.0)
+    seed:           alt küme seçimi ve karıştırma sırası için tohum
+    total_steps:    eğitim yükleyicisinin üreteceği batch sayısı (= güncelleme adımı)
+    num_workers:    veriyi paralel hazırlayan süreç sayısı. Windows'ta >0 ise çağıran betik
                     `if __name__ == "__main__":` bloğu içinde çalışmalıdır.
     """
     arrays = arrays or load_arrays()
@@ -132,15 +156,16 @@ def make_loaders(norm: str = "bloodmnist", batch_size: int = 128, augment: bool 
     loaders = {}
     for split in SPLITS:
         images, labels = arrays[split]
-        keep = np.setdiff1d(np.arange(len(labels)), leaked[split])
         if split == "train":
             keep = stratified_fraction(labels, train_fraction, seed)
-        is_train = split == "train"
-        ds = BloodDataset(images[keep], labels[keep], build_transform(norm, augment and is_train))
-        loaders[split] = DataLoader(
-            ds, batch_size=batch_size, shuffle=is_train, num_workers=num_workers,
-            pin_memory=torch.cuda.is_available(), drop_last=False,
-            persistent_workers=num_workers > 0,   # işçiler her epoch'ta yeniden açılmasın
-            generator=torch.Generator().manual_seed(seed) if is_train else None,
-        )
+            ds = BloodDataset(images[keep], labels[keep], build_augment() if augment else None)
+            sampler = CycleSampler(len(ds), total_steps * batch_size, seed)
+            loaders[split] = DataLoader(ds, batch_size=batch_size, sampler=sampler, num_workers=num_workers,
+                                        pin_memory=torch.cuda.is_available())
+        else:
+            keep = np.setdiff1d(np.arange(len(labels)), leaked[split])
+            ds = BloodDataset(images[keep], labels[keep])
+            loaders[split] = DataLoader(ds, batch_size=256, shuffle=False, num_workers=min(num_workers, 2),
+                                        pin_memory=torch.cuda.is_available(),
+                                        persistent_workers=num_workers > 0)  # her değerlendirmede yeniden açılmasın
     return loaders
