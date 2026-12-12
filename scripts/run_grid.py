@@ -31,25 +31,50 @@ GRID_SEEDS: dict[float, tuple[int, ...]] = {
 }
 
 
-def grid(model: str, width: float) -> list[Config]:
-    """Önce tam veri (kabul kriteri ve referans), sonra küçükten büyüğe oranlar; her oranda tohum sırasıyla."""
+def grid(model: str, width: float, fractions: list[float] | None = None, max_seeds: int | None = None,
+         **extra) -> list[Config]:
+    """Önce tam veri (kabul kriteri ve referans), sonra küçükten büyüğe oranlar; her oranda tohum sırasıyla.
+
+    fractions / max_seeds ızgaranın bir kısmını seçer (T/α taraması, ek deneyler); extra → Config alanları.
+    """
     order = [1.0] + sorted(f for f in GRID_SEEDS if f < 1)
-    return [Config(model=model, width=width, train_fraction=f, seed=s) for f in order for s in GRID_SEEDS[f]]
+    if fractions:
+        order = [f for f in order if any(abs(f - x) < 1e-9 for x in fractions)]
+    return [Config(model=model, width=width, train_fraction=f, seed=s, **extra)
+            for f in order for s in GRID_SEEDS[f][:max_seeds]]
 
 
 def command(cfg: Config) -> list[str]:
-    return [sys.executable, "-m", "src.train", "--model", cfg.model, "--seed", str(cfg.seed),
-            "--train-fraction", f"{cfg.train_fraction:g}", "--width", f"{cfg.width:g}"]
+    cmd = [sys.executable, "-m", "src.train", "--model", cfg.model, "--seed", str(cfg.seed),
+           "--train-fraction", f"{cfg.train_fraction:g}", "--width", f"{cfg.width:g}",
+           "--freeze", cfg.freeze, "--input-size", str(cfg.input_size)]
+    cmd += ["--no-augment"] if not cfg.augment else []
+    cmd += ["--scratch"] if not cfg.pretrained else []
+    if cfg.kd_teacher:
+        cmd += ["--kd-teacher", cfg.kd_teacher, "--kd-temperature", f"{cfg.kd_temperature:g}",
+                "--kd-alpha", f"{cfg.kd_alpha:g}"]
+    return cmd
 
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--model", required=True, choices=["teacher", "student"])
+    p.add_argument("--model", required=True, choices=["teacher", "student", "mlp"])
     p.add_argument("--width", type=float, default=1.0)
+    p.add_argument("--no-augment", action="store_true", help="D5: veri artırmasız")
+    p.add_argument("--scratch", action="store_true", help="D1: öğretmeni ImageNet ağırlıkları olmadan başlat")
+    p.add_argument("--fractions", type=float, nargs="*", help="yalnızca bu oranlar (örn. 0.01 0.05)")
+    p.add_argument("--max-seeds", type=int, default=None, help="her orandan en fazla bu kadar tohum")
+    p.add_argument("--freeze", default="none", choices=["none", "layer4", "head"])
+    p.add_argument("--input-size", type=int, default=0)
+    p.add_argument("--kd-teacher", default="", choices=["", "same", "full"])
+    p.add_argument("--kd-temperature", type=float, default=4.0)
+    p.add_argument("--kd-alpha", type=float, default=0.9)
     p.add_argument("--dry-run", action="store_true")
     a = p.parse_args()
 
-    runs = grid(a.model, a.width)
+    runs = grid(a.model, a.width, a.fractions, a.max_seeds, freeze=a.freeze, input_size=a.input_size,
+                kd_teacher=a.kd_teacher, kd_temperature=a.kd_temperature, kd_alpha=a.kd_alpha,
+                augment=not a.no_augment, pretrained=not a.scratch)
     todo = [c for c in runs if not (RUNS_DIR / f"{c.run_name}.json").exists()]
     print(f"{len(runs)} eğitim tanımlı, {len(runs) - len(todo)} tanesi zaten bitmiş, {len(todo)} çalışacak.", flush=True)
     if a.dry_run:

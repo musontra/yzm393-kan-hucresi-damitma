@@ -35,6 +35,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from src.data import DEFAULT_TOTAL_STEPS, STEPS_PER_FULL_EPOCH, make_loaders
+from src.distill import DistillationLoss, load_teacher
 from src.metrics import classification_metrics, detailed_metrics, predict, speed_report
 from src.models import build_model, count_params, model_size_mb
 
@@ -61,6 +62,11 @@ class Config:
     width: float = 1.0                # öğrenci genişlik çarpanı
     freeze: str = "none"              # öğretmen dondurma: none | layer4 | head
     pretrained: bool = True           # öğretmen: ImageNet ağırlıkları mı, rastgele mi
+    input_size: int = 0               # öğretmen: >0 ise görüntü bu boyuta büyütülür (ek deney: 224)
+    kd_teacher: str = ""              # damıtma: "" yok | "same" aynı alt kümeyle eğitilmiş öğretmen (Seçenek B)
+                                      #          | "full" tam veriyle eğitilmiş öğretmen (Seçenek A)
+    kd_temperature: float = 4.0
+    kd_alpha: float = 0.9
     tag: str = ""
 
     @property
@@ -68,11 +74,30 @@ class Config:
         parts = [self.model]
         if self.model == "student" and self.width != 1:
             parts.append(f"w{self.width:g}")
+        if self.kd_teacher:
+            parts.append(f"kd{'-full' if self.kd_teacher == 'full' else ''}"
+                         f"-T{self.kd_temperature:g}-a{self.kd_alpha:g}")
         if self.model == "teacher":
-            parts += [f"fz-{self.freeze}" if self.freeze != "none" else "", "scratch" if not self.pretrained else ""]
+            parts += [f"fz-{self.freeze}" if self.freeze != "none" else "", "scratch" if not self.pretrained else "",
+                      f"in{self.input_size}" if self.input_size else ""]
         parts += [self.tag, f"frac{self.train_fraction:g}" if self.train_fraction < 1 else "",
                   "noaug" if not self.augment else "", f"s{self.seed}"]
         return "_".join(p for p in parts if p)
+
+
+def teacher_checkpoint(cfg: Config) -> tuple[str, Path]:
+    """Damıtmada kullanılacak öğretmenin eğitim adı ve ağırlık dosyası.
+
+    same (Seçenek B, ana deney): öğrenciyle aynı oran ve tohum → AYNI etiketli alt kümeyle eğitilmiş öğretmen.
+    full (Seçenek A, ek deney): tam veriyle eğitilmiş öğretmen (teacher_s0); öğrencinin görmediği etiketleri görmüştür.
+    """
+    if cfg.kd_teacher == "same":
+        name = Config(model="teacher", train_fraction=cfg.train_fraction, seed=cfg.seed).run_name
+    elif cfg.kd_teacher == "full":
+        name = Config(model="teacher", seed=0).run_name
+    else:
+        raise ValueError(f"kd_teacher same/full olmalı, verilen: {cfg.kd_teacher!r}")
+    return name, CKPT_DIR / f"{name}.pt"
 
 
 def set_seed(seed: int) -> None:
@@ -120,8 +145,13 @@ def fit(cfg: Config, model: nn.Module | None = None, loss_fn: LossFn = cross_ent
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     loaders = loaders or make_loaders(batch_size=cfg.batch_size, augment=cfg.augment,
                                       train_fraction=cfg.train_fraction, seed=cfg.seed, total_steps=cfg.total_steps)
-    model = (model or build_model(cfg.model, width=cfg.width, freeze=cfg.freeze, pretrained=cfg.pretrained))
+    model = (model or build_model(cfg.model, width=cfg.width, freeze=cfg.freeze, pretrained=cfg.pretrained,
+                                  input_size=cfg.input_size))
     model = model.to(device, memory_format=torch.channels_last)   # evrişimler bu bellek düzeninde daha hızlı
+    teacher_run = None
+    if cfg.kd_teacher and loss_fn is cross_entropy_loss:
+        teacher_run, ckpt = teacher_checkpoint(cfg)
+        loss_fn = DistillationLoss(load_teacher(ckpt, device), cfg.kd_temperature, cfg.kd_alpha)
     optimizer = make_optimizer(model, cfg)
     # Kosinüs planı ADIM başına: öğrenme oranı başta yüksek, son adımda sıfır.
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=cfg.total_steps)
@@ -151,7 +181,7 @@ def fit(cfg: Config, model: nn.Module | None = None, loss_fn: LossFn = cross_ent
     train_minutes = round((time.time() - start) / 60, 2)
     logits, y = predict(model, loaders["val"], device)
     result = {
-        "run": cfg.run_name, "config": asdict(cfg),
+        "run": cfg.run_name, "config": asdict(cfg), "teacher_run": teacher_run,
         "train_size": len(loaders["train"].dataset), "val_size": len(loaders["val"].dataset),
         "final_val": {**classification_metrics(logits, y), **detailed_metrics(logits, y)},
         # son 5 değerlendirmenin ortalaması: tek bir noktaya bağlı olmayan, daha kararlı özet
@@ -173,6 +203,15 @@ def fit(cfg: Config, model: nn.Module | None = None, loss_fn: LossFn = cross_ent
     return result
 
 
+def load_trained(run: str, device: torch.device) -> nn.Module:
+    """Bitmiş bir eğitimin son modelini (eval modunda) yükler; ayarları results/runs/<run>.json'dan okur."""
+    cfg = json.loads((RUNS_DIR / f"{run}.json").read_text(encoding="utf-8"))["config"]
+    model = build_model(cfg["model"], width=cfg.get("width", 1.0), freeze=cfg.get("freeze", "none"),
+                        pretrained=False, input_size=cfg.get("input_size", 0))
+    model.load_state_dict(torch.load(CKPT_DIR / f"{run}.pt", map_location="cpu", weights_only=True))
+    return model.to(device, memory_format=torch.channels_last).eval()
+
+
 def parse_config(argv: list[str] | None = None) -> Config:
     p = argparse.ArgumentParser(description="Modeli çapraz entropiyle eğitir (damıtmasız).")
     p.add_argument("--model", default="student", choices=["mlp", "student", "teacher"])
@@ -186,11 +225,18 @@ def parse_config(argv: list[str] | None = None) -> Config:
     p.add_argument("--freeze", default="none", choices=["none", "layer4", "head"])
     p.add_argument("--scratch", action="store_true", help="öğretmeni ImageNet ağırlıkları olmadan başlat")
     p.add_argument("--no-augment", action="store_true")
+    p.add_argument("--input-size", type=int, default=0, help="öğretmen: görüntüyü bu boyuta büyüt (örn. 224)")
+    p.add_argument("--kd-teacher", default="", choices=["", "same", "full"], help="damıtma öğretmeni")
+    p.add_argument("--kd-temperature", type=float, default=4.0)
+    p.add_argument("--kd-alpha", type=float, default=0.9)
     p.add_argument("--tag", default="")
     a = p.parse_args(argv)
+    if a.kd_teacher and a.model == "teacher":
+        p.error("damıtma yalnızca öğrenci/MLP için")
     return Config(model=a.model, seed=a.seed, total_steps=a.total_steps, lr=a.lr, lr_backbone=a.lr_backbone,
                   batch_size=a.batch_size, train_fraction=a.train_fraction, width=a.width, freeze=a.freeze,
-                  pretrained=not a.scratch, augment=not a.no_augment, tag=a.tag)
+                  pretrained=not a.scratch, augment=not a.no_augment, input_size=a.input_size,
+                  kd_teacher=a.kd_teacher, kd_temperature=a.kd_temperature, kd_alpha=a.kd_alpha, tag=a.tag)
 
 
 def main() -> None:

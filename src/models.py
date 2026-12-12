@@ -5,6 +5,7 @@ Her model ham uint8 görüntü (0–255) alır ve ilk katmanında kendi istatist
 from __future__ import annotations
 
 import torch
+import torch.nn.functional as F
 from torch import nn
 from torchvision.models import ResNet50_Weights, resnet50
 
@@ -105,10 +106,14 @@ class TeacherResNet50(nn.Module):
     `net.layer4` son evrişim evresidir; Grad-CAM buna uygulanacak.
     """
 
-    def __init__(self, num_classes: int = NUM_CLASSES, pretrained: bool = True, freeze: str = "none"):
+    def __init__(self, num_classes: int = NUM_CLASSES, pretrained: bool = True, freeze: str = "none",
+                 input_size: int = 0):
         super().__init__()
         if freeze not in FREEZE_OPTIONS:
             raise ValueError(f"freeze {list(FREEZE_OPTIONS)} içinden biri olmalı, verilen: {freeze}")
+        # input_size > 0: görüntü ağa girmeden bu boyuta büyütülür (ResNet-50 224 piksel için tasarlandı;
+        # 128 pikselde son özellik haritası yalnızca 4×4). 0 = olduğu gibi (128).
+        self.input_size = input_size
         self.norm = Normalize("imagenet")
         self.net = resnet50(weights=ResNet50_Weights.IMAGENET1K_V2 if pretrained else None)
         self.net.fc = nn.Linear(self.net.fc.in_features, num_classes)   # 1000 ImageNet sınıfı → 8 hücre sınıfı
@@ -122,7 +127,10 @@ class TeacherResNet50(nn.Module):
         return self
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.net(self.norm(x))
+        x = self.norm(x)
+        if self.input_size and x.shape[-1] != self.input_size:
+            x = F.interpolate(x, size=self.input_size, mode="bilinear", align_corners=False, antialias=False)
+        return self.net(x)
 
     def param_groups(self, lr_backbone: float, lr_head: float) -> list[dict]:
         """Gövdeye küçük, yeni sınıflandırıcıya büyük öğrenme oranı.
@@ -139,13 +147,14 @@ class TeacherResNet50(nn.Module):
         return groups
 
 
-def build_model(name: str, width: float = 1.0, freeze: str = "none", pretrained: bool = True) -> nn.Module:
+def build_model(name: str, width: float = 1.0, freeze: str = "none", pretrained: bool = True,
+                input_size: int = 0) -> nn.Module:
     if name == "student":
         return StudentCNN(width=width)
     if name == "mlp":
         return MLP()
     if name == "teacher":
-        return TeacherResNet50(freeze=freeze, pretrained=pretrained)
+        return TeacherResNet50(freeze=freeze, pretrained=pretrained, input_size=input_size)
     raise ValueError(f"model mlp/student/teacher olmalı, verilen: {name}")
 
 
