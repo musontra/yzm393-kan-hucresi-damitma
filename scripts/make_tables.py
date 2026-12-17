@@ -27,7 +27,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 RUNS_DIR, TEST_DIR, FIG_DIR = ROOT / "results" / "runs", ROOT / "results" / "test", ROOT / "results" / "figures"
 FRACS = (0.01, 0.05, 0.1, 0.25, 1.0)
-NAME = re.compile(r"^(?P<group>.+?)(?:_frac(?P<frac>[\d.]+))?_s(?P<seed>\d+)$")
+# Oranı olmayan ekler (ör. "_noaug") oran parçasından sonra gelebilir: grup adına eklenir.
+NAME = re.compile(r"^(?P<group>.+?)(?:_frac(?P<frac>[\d.]+))?(?P<suffix>(?:_[a-z][\w-]*)*)_s(?P<seed>\d+)$")
 
 
 def load(split: str) -> dict[str, dict[float, dict[int, float]]]:
@@ -38,7 +39,7 @@ def load(split: str) -> dict[str, dict[float, dict[int, float]]]:
         r = json.loads(f.read_text(encoding="utf-8"))
         m = NAME.match(r["run"])
         if m and r["config"].get("total_steps", 5640) == 5640:
-            out[m["group"]][float(m["frac"] or 1)][int(m["seed"])] = r[key]["macro_f1"]
+            out[m["group"] + m["suffix"]][float(m["frac"] or 1)][int(m["seed"])] = r[key]["macro_f1"]
     return out
 
 
