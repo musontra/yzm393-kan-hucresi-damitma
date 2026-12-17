@@ -11,6 +11,7 @@ Kullanım:  python scripts/gradcam_analysis.py --kd kd-T4-a0.9
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import sys
 from pathlib import Path
@@ -45,10 +46,12 @@ def test_sample(n_per_class: int, seed: int = 0) -> tuple[torch.Tensor, torch.Te
     return x, torch.from_numpy(labels[idx])
 
 
-def cams(run: str, x: torch.Tensor, y: torch.Tensor, device: torch.device, bs: int = 50) -> torch.Tensor:
+def cams(run: str, x: torch.Tensor, y: torch.Tensor, device: torch.device, bs: int = 20) -> torch.Tensor:
+    """Küçük parçalarla: 6 GB GPU'da ResNet-50 geri yayılımı 50'lik parçalarda arada bir bellek hatası verdi."""
     model = load_trained(run, device).float()
     out = torch.cat([grad_cam(model, x[i:i + bs].to(device), y[i:i + bs]) for i in range(0, len(x), bs)])
     del model
+    gc.collect()
     torch.cuda.empty_cache()
     return out
 
