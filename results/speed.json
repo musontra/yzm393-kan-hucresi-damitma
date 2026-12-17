@@ -1,0 +1,47 @@
+{
+  "_env": {
+    "cpu_threads": 10,
+    "torch": "2.5.1+cu118",
+    "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU"
+  },
+  "mlp": {
+    "params": 1338120,
+    "size_mb": 5.105,
+    "cpu_ms_bs1": 0.6436,
+    "cpu1_ms_bs1": 0.7307,
+    "gpu_ms_bs1": 0.2286,
+    "gpu_ms_bs128": 0.0106
+  },
+  "student_w0.25": {
+    "params": 37120,
+    "size_mb": 0.143,
+    "cpu_ms_bs1": 2.6275,
+    "cpu1_ms_bs1": 2.3526,
+    "gpu_ms_bs1": 1.0898,
+    "gpu_ms_bs128": 0.1054
+  },
+  "student_w0.5": {
+    "params": 146808,
+    "size_mb": 0.563,
+    "cpu_ms_bs1": 3.5953,
+    "cpu1_ms_bs1": 4.788,
+    "gpu_ms_bs1": 1.0562,
+    "gpu_ms_bs128": 0.1929
+  },
+  "student": {
+    "params": 583912,
+    "size_mb": 2.233,
+    "cpu_ms_bs1": 7.5852,
+    "cpu1_ms_bs1": 13.9847,
+    "gpu_ms_bs1": 1.0976,
+    "gpu_ms_bs128": 0.4257
+  },
+  "teacher": {
+    "params": 23524424,
+    "size_mb": 89.942,
+    "cpu_ms_bs1": 27.0836,
+    "cpu1_ms_bs1": 39.0754,
+    "gpu_ms_bs1": 6.5723,
+    "gpu_ms_bs128": 0.7667
+  }
+}
