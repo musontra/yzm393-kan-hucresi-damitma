@@ -49,6 +49,10 @@ def grad_cam(model: nn.Module, images: torch.Tensor, class_idx: torch.Tensor | N
         handle.remove()
 
     act, grad = store["act"].detach().float(), store["grad"].float()
+    # store → aktivasyon → gradyan kancası → lambda → store döngüsü C++ tarafından geçtiği için çöp toplayıcı
+    # onu kıramaz; temizlenmezse her parçanın hesaplama grafiği GPU'da kalır (uzun analizde bellek taşması).
+    store.clear()
+    del logits, x
     weights = grad.mean(dim=(2, 3), keepdim=True)                 # w_k
     cam = F.relu((weights * act).sum(dim=1, keepdim=True))       # ReLU(Σ w_k A_k)
     cam = F.interpolate(cam, size=images.shape[-2:], mode="bilinear", align_corners=False).squeeze(1)

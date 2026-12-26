@@ -24,6 +24,16 @@
     {
       "fraction": 0.01,
       "seed": 0,
+      "model": "student_kd-T1-a0.5",
+      "run": "student_kd-T1-a0.5_frac0.01_s0",
+      "teacher": "teacher_frac0.01_s0",
+      "pearson": 0.40306400401315334,
+      "iou": 0.2782187152724483,
+      "in_mask": 0.41045764850918204
+    },
+    {
+      "fraction": 0.01,
+      "seed": 0,
       "model": "student_w0.25",
       "run": "student_w0.25_frac0.01_s0",
       "teacher": "teacher_frac0.01_s0",
@@ -60,6 +70,16 @@
       "pearson": 0.4244975918252179,
       "iou": 0.2903590549598685,
       "in_mask": 0.43656390815041957
+    },
+    {
+      "fraction": 0.01,
+      "seed": 1,
+      "model": "student_kd-T1-a0.5",
+      "run": "student_kd-T1-a0.5_frac0.01_s1",
+      "teacher": "teacher_frac0.01_s1",
+      "pearson": 0.4151045860542563,
+      "iou": 0.2866252721076457,
+      "in_mask": 0.4388136376105558
     },
     {
       "fraction": 0.01,
@@ -104,6 +124,16 @@
     {
       "fraction": 0.01,
       "seed": 2,
+      "model": "student_kd-T1-a0.5",
+      "run": "student_kd-T1-a0.5_frac0.01_s2",
+      "teacher": "teacher_frac0.01_s2",
+      "pearson": 0.3844744876387673,
+      "iou": 0.2654143001262763,
+      "in_mask": 0.39141954271122814
+    },
+    {
+      "fraction": 0.01,
+      "seed": 2,
       "model": "student_w0.25",
       "run": "student_w0.25_frac0.01_s2",
       "teacher": "teacher_frac0.01_s2",
@@ -140,6 +170,16 @@
       "pearson": 0.46255752775769615,
       "iou": 0.31224069238714236,
       "in_mask": 0.43907412664731965
+    },
+    {
+      "fraction": 0.01,
+      "seed": 3,
+      "model": "student_kd-T1-a0.5",
+      "run": "student_kd-T1-a0.5_frac0.01_s3",
+      "teacher": "teacher_frac0.01_s3",
+      "pearson": 0.3924319878999256,
+      "iou": 0.25493024498820444,
+      "in_mask": 0.3991848507034592
     },
     {
       "fraction": 0.01,
@@ -184,6 +224,16 @@
     {
       "fraction": 0.01,
       "seed": 4,
+      "model": "student_kd-T1-a0.5",
+      "run": "student_kd-T1-a0.5_frac0.01_s4",
+      "teacher": "teacher_frac0.01_s4",
+      "pearson": 0.44047814866375673,
+      "iou": 0.2973264498543521,
+      "in_mask": 0.3916363450069912
+    },
+    {
+      "fraction": 0.01,
+      "seed": 4,
       "model": "student_w0.25",
       "run": "student_w0.25_frac0.01_s4",
       "teacher": "teacher_frac0.01_s4",
@@ -220,6 +270,16 @@
       "pearson": 0.46548553739674775,
       "iou": 0.30593367727190235,
       "in_mask": 0.4262560684978962
+    },
+    {
+      "fraction": 0.05,
+      "seed": 0,
+      "model": "student_kd-T1-a0.5",
+      "run": "student_kd-T1-a0.5_frac0.05_s0",
+      "teacher": "teacher_frac0.05_s0",
+      "pearson": 0.43883605213912735,
+      "iou": 0.29246758112615673,
+      "in_mask": 0.4286788738705218
     },
     {
       "fraction": 0.05,
@@ -264,6 +324,16 @@
     {
       "fraction": 0.05,
       "seed": 1,
+      "model": "student_kd-T1-a0.5",
+      "run": "student_kd-T1-a0.5_frac0.05_s1",
+      "teacher": "teacher_frac0.05_s1",
+      "pearson": 0.569039736347267,
+      "iou": 0.39231972785868946,
+      "in_mask": 0.45374137844890355
+    },
+    {
+      "fraction": 0.05,
+      "seed": 1,
       "model": "student_w0.25",
       "run": "student_w0.25_frac0.05_s1",
       "teacher": "teacher_frac0.05_s1",
@@ -300,6 +370,16 @@
       "pearson": 0.4909238296793863,
       "iou": 0.3139124839201952,
       "in_mask": 0.411999999275431
+    },
+    {
+      "fraction": 0.05,
+      "seed": 2,
+      "model": "student_kd-T1-a0.5",
+      "run": "student_kd-T1-a0.5_frac0.05_s2",
+      "teacher": "teacher_frac0.05_s2",
+      "pearson": 0.5295531093592598,
+      "iou": 0.3459185143352314,
+      "in_mask": 0.42154063530266284
     },
     {
       "fraction": 0.05,
@@ -344,6 +424,16 @@
     {
       "fraction": 0.05,
       "seed": 3,
+      "model": "student_kd-T1-a0.5",
+      "run": "student_kd-T1-a0.5_frac0.05_s3",
+      "teacher": "teacher_frac0.05_s3",
+      "pearson": 0.5042294823783904,
+      "iou": 0.30298003092468834,
+      "in_mask": 0.41615093415603044
+    },
+    {
+      "fraction": 0.05,
+      "seed": 3,
       "model": "student_w0.25",
       "run": "student_w0.25_frac0.05_s3",
       "teacher": "teacher_frac0.05_s3",
@@ -380,6 +470,16 @@
       "pearson": 0.515349673428318,
       "iou": 0.3227318991421166,
       "in_mask": 0.43961083409376445
+    },
+    {
+      "fraction": 0.05,
+      "seed": 4,
+      "model": "student_kd-T1-a0.5",
+      "run": "student_kd-T1-a0.5_frac0.05_s4",
+      "teacher": "teacher_frac0.05_s4",
+      "pearson": 0.5186490951201036,
+      "iou": 0.32774960350244053,
+      "in_mask": 0.43327863979153336
     },
     {
       "fraction": 0.05,
@@ -424,6 +524,16 @@
     {
       "fraction": 0.1,
       "seed": 0,
+      "model": "student_kd-T1-a0.5",
+      "run": "student_kd-T1-a0.5_frac0.1_s0",
+      "teacher": "teacher_frac0.1_s0",
+      "pearson": 0.5947773716566377,
+      "iou": 0.39543665251536253,
+      "in_mask": 0.4512568960338831
+    },
+    {
+      "fraction": 0.1,
+      "seed": 0,
       "model": "student_w0.25",
       "run": "student_w0.25_frac0.1_s0",
       "teacher": "teacher_frac0.1_s0",
@@ -460,6 +570,16 @@
       "pearson": 0.5571842339330694,
       "iou": 0.36793126662928904,
       "in_mask": 0.44918749362230304
+    },
+    {
+      "fraction": 0.1,
+      "seed": 1,
+      "model": "student_kd-T1-a0.5",
+      "run": "student_kd-T1-a0.5_frac0.1_s1",
+      "teacher": "teacher_frac0.1_s1",
+      "pearson": 0.5579845937803175,
+      "iou": 0.365601603346134,
+      "in_mask": 0.45943630652502176
     },
     {
       "fraction": 0.1,
@@ -504,6 +624,16 @@
     {
       "fraction": 0.1,
       "seed": 2,
+      "model": "student_kd-T1-a0.5",
+      "run": "student_kd-T1-a0.5_frac0.1_s2",
+      "teacher": "teacher_frac0.1_s2",
+      "pearson": 0.5776919589219135,
+      "iou": 0.3802818743955367,
+      "in_mask": 0.4527900656312704
+    },
+    {
+      "fraction": 0.1,
+      "seed": 2,
       "model": "student_w0.25",
       "run": "student_w0.25_frac0.1_s2",
       "teacher": "teacher_frac0.1_s2",
@@ -540,6 +670,16 @@
       "pearson": 0.5575652824245497,
       "iou": 0.35748386304694585,
       "in_mask": 0.4481344367470592
+    },
+    {
+      "fraction": 0.25,
+      "seed": 0,
+      "model": "student_kd-T1-a0.5",
+      "run": "student_kd-T1-a0.5_frac0.25_s0",
+      "teacher": "teacher_frac0.25_s0",
+      "pearson": 0.5674864725606844,
+      "iou": 0.3601466798711172,
+      "in_mask": 0.45146900101564824
     },
     {
       "fraction": 0.25,
@@ -584,6 +724,16 @@
     {
       "fraction": 0.25,
       "seed": 1,
+      "model": "student_kd-T1-a0.5",
+      "run": "student_kd-T1-a0.5_frac0.25_s1",
+      "teacher": "teacher_frac0.25_s1",
+      "pearson": 0.5723942570658732,
+      "iou": 0.3611332342079219,
+      "in_mask": 0.48430791904684156
+    },
+    {
+      "fraction": 0.25,
+      "seed": 1,
       "model": "student_w0.25",
       "run": "student_w0.25_frac0.25_s1",
       "teacher": "teacher_frac0.25_s1",
@@ -620,6 +770,16 @@
       "pearson": 0.5702157948506924,
       "iou": 0.3731180905672366,
       "in_mask": 0.4554304537549615
+    },
+    {
+      "fraction": 0.25,
+      "seed": 2,
+      "model": "student_kd-T1-a0.5",
+      "run": "student_kd-T1-a0.5_frac0.25_s2",
+      "teacher": "teacher_frac0.25_s2",
+      "pearson": 0.5556977334089046,
+      "iou": 0.36246764777239593,
+      "in_mask": 0.4579252789914608
     },
     {
       "fraction": 0.25,
@@ -664,6 +824,16 @@
     {
       "fraction": 1.0,
       "seed": 0,
+      "model": "student_kd-T1-a0.5",
+      "run": "student_kd-T1-a0.5_s0",
+      "teacher": "teacher_s0",
+      "pearson": 0.590039261856641,
+      "iou": 0.36856516411400486,
+      "in_mask": 0.4685764133557677
+    },
+    {
+      "fraction": 1.0,
+      "seed": 0,
       "model": "student_w0.25",
       "run": "student_w0.25_s0",
       "teacher": "teacher_s0",
@@ -704,6 +874,16 @@
     {
       "fraction": 1.0,
       "seed": 1,
+      "model": "student_kd-T1-a0.5",
+      "run": "student_kd-T1-a0.5_s1",
+      "teacher": "teacher_s1",
+      "pearson": 0.584865047236669,
+      "iou": 0.3778073729537683,
+      "in_mask": 0.48279405469074843
+    },
+    {
+      "fraction": 1.0,
+      "seed": 1,
       "model": "student_w0.25",
       "run": "student_w0.25_s1",
       "teacher": "teacher_s1",
@@ -740,6 +920,16 @@
       "pearson": 0.5930644578327754,
       "iou": 0.3782087431026669,
       "in_mask": 0.48617282599210737
+    },
+    {
+      "fraction": 1.0,
+      "seed": 2,
+      "model": "student_kd-T1-a0.5",
+      "run": "student_kd-T1-a0.5_s2",
+      "teacher": "teacher_s2",
+      "pearson": 0.5844796198475433,
+      "iou": 0.3698001673507725,
+      "in_mask": 0.48224049670621755
     },
     {
       "fraction": 1.0,
